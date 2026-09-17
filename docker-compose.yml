@@ -1,0 +1,70 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: audioprotocol
+      POSTGRES_USER: audioprotocol
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run scripts/init-env.sh first}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U audioprotocol -d audioprotocol"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+  backend:
+    build:
+      context: ./backend
+      args:
+        LOCAL_ASR: ${LOCAL_ASR:-false}
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://audioprotocol:${POSTGRES_PASSWORD}@postgres:5432/audioprotocol
+      MEDIA_STORAGE_PATH: /data/media
+    command: ["sh", "-c", "alembic upgrade head && python -m app.seed && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+    volumes:
+      - media_data:/data/media
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+  worker:
+    build:
+      context: ./backend
+      args:
+        LOCAL_ASR: ${LOCAL_ASR:-false}
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://audioprotocol:${POSTGRES_PASSWORD}@postgres:5432/audioprotocol
+      MEDIA_STORAGE_PATH: /data/media
+      HF_HOME: /models
+    command: ["python", "-m", "app.workers.worker"]
+    volumes:
+      - media_data:/data/media
+      - model_data:/models
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 30s
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  postgres_data:
+  media_data:
+  model_data:
