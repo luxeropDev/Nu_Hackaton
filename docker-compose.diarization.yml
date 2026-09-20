@@ -1,0 +1,8 @@
+# Opt-in overlay; default compose remains lightweight and CPU-friendly.
+services:
+  backend:
+    build:
+      target: diarization
+  worker:
+    build:
+      target: diarization

@@ -1,0 +1,2 @@
+# Optional only: install in a dedicated diarization image after accepting model licences.
+pyannote.audio==3.3.2

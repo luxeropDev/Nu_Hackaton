@@ -13,6 +13,15 @@ services:
       timeout: 5s
       retries: 20
     restart: unless-stopped
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
   backend:
     build:
       context: ./backend
@@ -22,11 +31,14 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://audioprotocol:${POSTGRES_PASSWORD}@postgres:5432/audioprotocol
       MEDIA_STORAGE_PATH: /data/media
+      REDIS_URL: redis://redis:6379/0
     command: ["sh", "-c", "alembic upgrade head && python -m app.seed && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]
     volumes:
       - media_data:/data/media
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/ready"]
@@ -45,6 +57,7 @@ services:
       DATABASE_URL: postgresql+psycopg://audioprotocol:${POSTGRES_PASSWORD}@postgres:5432/audioprotocol
       MEDIA_STORAGE_PATH: /data/media
       HF_HOME: /models
+      REDIS_URL: redis://redis:6379/0
     command: ["python", "-m", "app.workers.worker"]
     volumes:
       - media_data:/data/media

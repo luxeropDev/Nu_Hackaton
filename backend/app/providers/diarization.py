@@ -11,19 +11,27 @@ class DiarizationProvider(Protocol):
 
 
 class PyannoteDiarization:
-    def diarize(self, path):
+    def _pipeline(self):
+        token = os.getenv("HF_TOKEN")
+        if not token:
+            raise ProviderUnavailable("Диаризация недоступна: не задан HF_TOKEN.")
         try:
             from pyannote.audio import Pipeline
         except ImportError as exc:
             raise ProviderUnavailable(
-                "Диаризация недоступна: установите pyannote.audio."
+                "Диаризация недоступна: установите optional requirements-diarization.txt."
             ) from exc
-        token = os.getenv("HF_TOKEN")
-        if not token:
-            raise ProviderUnavailable("Диаризация недоступна: не задан HF_TOKEN.")
-        pipeline = Pipeline.from_pretrained(
-            "pyannote/speaker-diarization-3.1", use_auth_token=token
-        )
+        try:
+            return Pipeline.from_pretrained(
+                "pyannote/speaker-diarization-3.1", use_auth_token=token
+            )
+        except Exception as exc:
+            raise ProviderUnavailable(
+                "Диаризация недоступна: проверьте HF_TOKEN и лицензии моделей pyannote."
+            ) from exc
+
+    def diarize(self, path):
+        pipeline = self._pipeline()
         result = pipeline(str(path))
         return [
             SpeakerTurn(speaker_id=speaker, start=turn.start, end=turn.end)

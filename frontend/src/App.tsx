@@ -19,6 +19,8 @@ import {
   LogOut,
   Menu,
   ChevronRight,
+  Moon,
+  Sun,
 } from "lucide-react";
 import { api, useApi } from "./api";
 import { User } from "./types";
@@ -33,6 +35,7 @@ import {
   SettingsPage,
 } from "./pages";
 import MeetingPage from "./meeting";
+import { applyTheme, initialTheme } from "./theme";
 const Auth = createContext<User | null>(null);
 export const useUser = () => useContext(Auth)!;
 function Login({ onLogin }: { onLogin: (u: User) => void }) {
@@ -148,6 +151,7 @@ export default function App() {
   const auth = useApi<User>("/auth/me");
   const [logged, setLogged] = useState<User>();
   const [menu, setMenu] = useState(false);
+  const [theme, setTheme] = useState(initialTheme);
   const user = logged || auth.data;
   const location = useLocation();
   if (auth.loading && !logged) return <Loading />;
@@ -257,6 +261,18 @@ export default function App() {
               </span>
             </div>
             <div className="topbar-right">
+              <button
+                className="icon-button"
+                aria-label={theme === "dark" ? "Включить светлую тему" : "Включить тёмную тему"}
+                title={theme === "dark" ? "Светлая тема" : "Тёмная тема"}
+                onClick={() => {
+                  const next = theme === "dark" ? "light" : "dark";
+                  applyTheme(next);
+                  setTheme(next);
+                }}
+              >
+                {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
+              </button>
               <span className="status-dot" />
               Система управления совещаниями
             </div>

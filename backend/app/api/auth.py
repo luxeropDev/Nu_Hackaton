@@ -1,7 +1,5 @@
 import hashlib
 import secrets
-import time
-from collections import defaultdict, deque
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -10,12 +8,15 @@ from sqlalchemy.orm import Session as DBSession
 
 from ..core.config import SECURE_COOKIE
 from ..core.db import get_db
+from ..core.rate_limit import LoginRateLimiter
 from ..core.security import audit, current_user, error, hasher
 from ..models import Session, User, now
 from ..schemas import Login
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
-attempts = defaultdict(deque)
+limiter = LoginRateLimiter()
+# Backwards-compatible test/dev inspection of the local fallback bucket.
+attempts = limiter.attempts
 DUMMY_HASH = hasher.hash(secrets.token_urlsafe(24))
 
 
@@ -34,12 +35,8 @@ def login(
     data: Login, request: Request, response: Response, db: DBSession = Depends(get_db)
 ):
     key = request.client.host if request.client else "unknown"
-    queue = attempts[key]
-    while queue and queue[0] < time.monotonic() - 300:
-        queue.popleft()
-    if len(queue) >= 10:
+    if not limiter.allow(key):
         error(429, "RATE_LIMITED", "Слишком много попыток. Подождите 5 минут.")
-    queue.append(time.monotonic())
     user = db.scalar(select(User).where(User.email == data.email.lower().strip()))
     try:
         valid = hasher.verify(

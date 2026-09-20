@@ -1,5 +1,6 @@
 import os
 import tempfile
+import threading
 import wave
 from pathlib import Path
 from typing import Protocol
@@ -92,16 +93,32 @@ class OpenAITranscription:
 
 
 class FasterWhisperTranscription:
-    def transcribe(self, media_path, language=None):
+    _models = {}
+    _lock = threading.Lock()
+
+    @classmethod
+    def _model(cls):
         try:
             from faster_whisper import WhisperModel
         except ImportError as exc:
             raise ProviderUnavailable(
                 "Установите faster-whisper для локального распознавания."
             ) from exc
-        model = WhisperModel(
-            os.getenv("WHISPER_MODEL", "small"), device="cpu", compute_type="int8"
-        )
+        model_name = os.getenv("WHISPER_MODEL", "small")
+        device = os.getenv("WHISPER_DEVICE", "cpu")
+        compute_type = os.getenv("WHISPER_COMPUTE_TYPE", "int8")
+        threads = int(os.getenv("WHISPER_CPU_THREADS", "0"))
+        key = (model_name, device, compute_type, threads)
+        with cls._lock:
+            if key not in cls._models:
+                kwargs = {"device": device, "compute_type": compute_type}
+                if threads > 0:
+                    kwargs["cpu_threads"] = threads
+                cls._models[key] = WhisperModel(model_name, **kwargs)
+            return cls._models[key]
+
+    def transcribe(self, media_path, language=None):
+        model = self._model()
         segments, info = model.transcribe(
             str(media_path), language=language, vad_filter=True
         )

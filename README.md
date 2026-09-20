@@ -1,5 +1,51 @@
 # Аудиопротокол
 
+## Быстрый запуск за пять минут
+
+Нужны **Git**, **Docker Engine** и **Docker Compose v2**. Проверьте установку:
+
+```bash
+git --version
+docker --version
+docker compose version
+```
+
+Основной и поддерживаемый путь — Docker Compose. Замените только
+`<repository-url>` адресом вашего репозитория (например, адресом кнопки Code).
+
+```bash
+git clone <repository-url>
+cd <repository-folder>
+bash scripts/init-env.sh
+docker compose up --build
+```
+
+Откройте http://localhost:8080. Скрипт создаёт приватный локальный `.env` и
+**не перезаписывает** уже существующий. Посмотреть учебные реквизиты можно
+только локально, не публикуя вывод и файл:
+
+```bash
+grep -E '^(ADMIN_EMAIL|ADMIN_PASSWORD|DEMO_PASSWORD)=' .env
+```
+
+Администратор — `ADMIN_EMAIL`/`ADMIN_PASSWORD`. При `DEMO_MODE=true` доступны
+также `operator@demo.test`, `manager@demo.test`, `participant@demo.test` с
+паролем `DEMO_PASSWORD`. Demo mode создаёт явно отмеченные учебные записи,
+транскрипт и протокол; для их просмотра ключ OpenAI не нужен и ИИ не имитируется.
+
+Остановить: `docker compose down`; повторно запустить: `docker compose up`.
+Для полного сброса **только локальных Docker demo-данных** выполните
+`docker compose down -v`. Это необратимо удалит локальные PostgreSQL, медиа и
+кеш моделей этого Compose-проекта — не используйте команду для нужных данных.
+
+Частые проблемы: запустите Docker Desktop/`sudo systemctl start docker`, если
+daemon недоступен; при занятом 8080 измените левую часть `127.0.0.1:8080:8080`;
+первая загрузка модели ASR может быть долгой; при нехватке RAM/CPU используйте
+`WHISPER_MODEL=tiny` только для smoke-тестов. `AI_API_KEY` нужен лишь для
+OpenAI-совместимых провайдеров. Ошибки FFmpeg означают неподдерживаемый/битый
+файл или недоступный провайдер; ошибки `.env` исправляются повторным
+`bash scripts/init-env.sh` (не удаляя существующий секретный файл).
+
 «Аудиопротокол» превращает запись совещания в транскрипт с таймкодами, проект протокола и реестр поручений. Решения и поручения связаны с фрагментами обсуждения; окончательное содержание проверяет и утверждает человек.
 
 Ручная подготовка протоколов требует повторного прослушивания и усложняет контроль исполнения. Приложение объединяет запись, расшифровку, согласование, экспорт и контроль в одном рабочем пространстве.
@@ -125,9 +171,11 @@ UI: http://localhost:5173, API: http://localhost:8000/api/docs. `dev.py` чит�
 | `LOCAL_ASR` | Включить faster-whisper в Docker-образ при сборке |
 | `TRANSCRIPTION_PROVIDER` | `faster_whisper`, `openai`, `unavailable` |
 | `WHISPER_MODEL` | Имя/путь локальной модели; по умолчанию `small` |
+| `WHISPER_DEVICE`, `WHISPER_COMPUTE_TYPE`, `WHISPER_CPU_THREADS` | Устройство/точность/число CPU-потоков Faster Whisper (`cpu`, `int8`, `0` = библиотечный default) |
 | `ASR_MODEL` | OpenAI-модель с `verbose_json` и сегментными таймкодами; по умолчанию `whisper-1` |
 | `DIARIZATION_PROVIDER` | `pyannote` или `unavailable` |
 | `HF_TOKEN` | Доступ к лицензированным моделям диаризации |
+| `REDIS_URL`, `LOGIN_RATE_LIMIT`, `LOGIN_RATE_WINDOW_SECONDS` | Общий лимит входа; Compose использует Redis, production без доступного Redis отказывает во входе, а development использует память процесса |
 | `ANALYSIS_PROVIDER` | `openai`, `extractive`, `unavailable` |
 | `AI_API_KEY`, `AI_BASE_URL`, `ANALYSIS_MODEL` | Ключ/URL/модель OpenAI-совместимого API; по умолчанию `gpt-4o-mini` |
 
@@ -143,7 +191,7 @@ UI: http://localhost:5173, API: http://localhost:8000/api/docs. `dev.py` чит�
 
 **Извлечение без LLM:** `ANALYSIS_PROVIDER=extractive` выбирает реальные дословные фразы с явными маркерами «обсуждаем», «решили», «нужно». Это ограниченный детерминированный анализ, **не имитация AI**. Сводки — выдержки, исполнители и сроки — неизвестные. Режим явно обозначен в протоколе и предупреждениях. Для полноценного смыслового анализа используйте OpenAI-провайдер.
 
-**Диаризация:** для `DIARIZATION_PROVIDER=pyannote` установите `pyannote.audio` совместимой ветки 3.x, примите условия моделей `pyannote/speaker-diarization-3.1` и `pyannote/segmentation-3.0` в Hugging Face и задайте `HF_TOKEN`. Эта тяжёлая опциональная зависимость не включена в основной образ. Без неё транскрипт сохранится с неизвестными говорящими и явным предупреждением; приложение не выдаёт это за успешную диаризацию. Реальные имена задаёт оператор вручную.
+**Диаризация:** для `DIARIZATION_PROVIDER=pyannote` примите условия моделей `pyannote/speaker-diarization-3.1` и `pyannote/segmentation-3.0` в Hugging Face и задайте `HF_TOKEN`. Соберите отдельный тяжёлый образ: `docker compose -f docker-compose.yml -f docker-compose.diarization.yml up --build`. Зависимость находится в `backend/requirements-diarization.txt`, не в базовом образе. На CPU это ресурсоёмкая операция; для регулярной обработки нужен отдельный мощный CPU/GPU worker. Без пакета, токена или лицензии worker возвращает понятную ошибку, а говорящий остаётся неизвестным.
 
 Для AI входной транскрипт — недоверенные данные, отделённые от системных инструкций. Модель не имеет инструментов изменения конфигурации, прав или утверждения. Ответ валидируется Pydantic; ссылки на отсутствующие сегменты отклоняются; неподтверждённые именем в источнике исполнители и даты сбрасываются. Для автоматических дат используется консервативная проверка буквальной ISO-даты; другие формулировки требуют ручной проверки. Промпт и проверки снижают риск, но не гарантируют истинность произвольной LLM-сводки: обязательна проверка человеком.
 
@@ -177,16 +225,19 @@ REST: `/api/v1/`. OpenAPI: `/api/openapi.json`, Swagger UI: `/api/docs`.
 ## Тестирование
 
 ```bash
-.venv/bin/pip install pytest ruff pypdf
-.venv/bin/ruff check backend scripts/dev.py
-.venv/bin/ruff format --check backend scripts/dev.py
-.venv/bin/pytest -q
+python -m pip install -r backend/requirements.txt -r backend/requirements-dev.txt
+pytest -q backend/tests
+ruff check backend scripts
+ruff format --check backend scripts
 cd frontend
 npm run lint
 npm test
 npm run build
 npm audit
 ```
+
+Интеграции с OpenAI не запускаются без внешних ключей; ключи задаются только в
+локальном `.env`/секретах среды и никогда в командной строке или коммитах.
 
 Проверяются аутентификация, RBAC, чужие UUID, недоступность черновика участнику, правки транскрипта/источников, утверждение/редакции, права на поручения, валидность AI-схемы, неизвестные значения, DOCX/PDF и Unicode, настоящие WAV/MP4, приватная range-выдача, удаление медиа, отказ ASR без подставного текста, сохранение человеческих правок и создание схемы миграциями. Медиа-тесты пропускаются только если FFmpeg/ffprobe отсутствуют. Для проверки нестандартных бинарников используйте `FFMPEG_PATH`/`FFPROBE_PATH`.
 
